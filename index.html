@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TIRITH — Autonomous Battery Command</title>
+<meta name="description" content="TIRITH: a simulated AI battle captain that runs an Aeglos counter-drone battery for weeks with no one watching. Concept demo built for Earendil Robotics by Dan Brown.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L19 13 L30 16 L19 19 L16 30 L13 19 L2 16 L13 13 Z' fill='%23dbe9ff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;600;700;800&family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #05080f;
+    --bg-2: #080d18;
+    --panel: rgba(13, 20, 34, 0.72);
+    --panel-solid: #0c1322;
+    --line: rgba(146, 176, 226, 0.14);
+    --line-bright: rgba(146, 176, 226, 0.32);
+    --ink: #c7d5ec;
+    --ink-dim: #6d7f9c;
+    --star: #dbe9ff;
+    --cyan: #6fd3ff;
+    --amber: #ffb454;
+    --red: #ff5c4a;
+    --green: #8fe388;
+    --display: 'Oxanium', sans-serif;
+    --mono: 'IBM Plex Mono', monospace;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+
+  /* ---------- atmosphere ---------- */
+  .sky {
+    position: fixed; inset: 0; z-index: -2;
+    background:
+      radial-gradient(ellipse 120% 60% at 70% -10%, #101a30 0%, transparent 60%),
+      radial-gradient(ellipse 80% 50% at 10% 110%, #0a1120 0%, transparent 55%),
+      var(--bg);
+  }
+  .stars { position: fixed; inset: 0; z-index: -1; overflow: hidden; }
+  .stars i {
+    position: absolute; display: block; border-radius: 50%;
+    background: var(--star);
+    animation: twinkle 5s ease-in-out infinite;
+  }
+  @keyframes twinkle { 0%,100% { opacity: .18; } 50% { opacity: .75; } }
+  .grain {
+    position: fixed; inset: 0; z-index: 50; pointer-events: none; opacity: .05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.9'/%3E%3C/svg%3E");
+  }
+
+  /* ---------- classification-style banner ---------- */
+  .banner {
+    background: linear-gradient(90deg, #2a1c05, #382605 50%, #2a1c05);
+    border-bottom: 1px solid rgba(255, 180, 84, .35);
+    color: var(--amber);
+    font-size: 10.5px; letter-spacing: .22em; text-transform: uppercase;
+    text-align: center; padding: 6px 12px; font-weight: 600;
+  }
+
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 22px 60px; }
+
+  /* ---------- header ---------- */
+  header { padding: 40px 0 26px; display: flex; flex-wrap: wrap; gap: 22px; align-items: flex-end; justify-content: space-between; }
+  .brand { display: flex; align-items: center; gap: 16px; }
+  .sigil { width: 52px; height: 52px; position: relative; flex: none; }
+  .sigil svg { width: 100%; height: 100%; overflow: visible; }
+  .sigil .core { animation: starpulse 4s ease-in-out infinite; transform-origin: center; }
+  @keyframes starpulse { 0%,100% { opacity: .85; transform: scale(1); } 50% { opacity: 1; transform: scale(1.12); } }
+  h1 {
+    font-family: var(--display); font-weight: 800; font-size: clamp(34px, 5vw, 52px);
+    letter-spacing: .30em; color: var(--star); line-height: 1;
+    text-shadow: 0 0 32px rgba(111, 211, 255, .35);
+  }
+  .tagline { color: var(--ink-dim); font-size: 12.5px; letter-spacing: .08em; margin-top: 8px; }
+  .tagline b { color: var(--cyan); font-weight: 500; }
+
+  .mission-clock { text-align: right; }
+  .mission-clock .night { font-family: var(--display); font-weight: 700; font-size: 15px; letter-spacing: .18em; color: var(--amber); }
+  .mission-clock .zulu { font-size: 30px; font-weight: 600; color: var(--star); letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+  .mission-clock .sub { font-size: 11px; color: var(--ink-dim); letter-spacing: .12em; }
+  .live-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--green); margin-right: 6px; animation: blink 1.6s ease-in-out infinite; }
+  @keyframes blink { 0%,100% { opacity: 1; } 50% { opacity: .25; } }
+
+  /* ---------- metric tiles ---------- */
+  .metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 10px 0 26px; }
+  .tile {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    padding: 16px 18px 14px; position: relative; overflow: hidden;
+    backdrop-filter: blur(4px);
+  }
+  .tile::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--tile-accent, var(--cyan)), transparent);
+    opacity: .7;
+  }
+  .tile .num { font-family: var(--display); font-weight: 700; font-size: 34px; color: var(--star); line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile .num small { font-size: 17px; color: var(--ink-dim); font-weight: 600; }
+  .tile .lbl { font-size: 10.5px; text-transform: uppercase; letter-spacing: .16em; color: var(--ink-dim); margin-top: 5px; }
+  .tile.t-green { --tile-accent: var(--green); }
+  .tile.t-amber { --tile-accent: var(--amber); }
+  .tile.t-red   { --tile-accent: var(--red); }
+
+  /* ---------- main grid ---------- */
+  .grid { display: grid; grid-template-columns: 400px 1fr; gap: 14px; align-items: start; }
+  @media (max-width: 980px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    backdrop-filter: blur(4px); overflow: hidden;
+  }
+  .panel-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 16px; border-bottom: 1px solid var(--line);
+  }
+  .panel-head h2 { font-family: var(--display); font-size: 12.5px; font-weight: 700; letter-spacing: .22em; text-transform: uppercase; color: var(--ink); }
+  .panel-head .hint { font-size: 10px; color: var(--ink-dim); letter-spacing: .1em; text-transform: uppercase; }
+  .panel-body { padding: 16px; }
+
+  /* ---------- radar scope ---------- */
+  .scope-shell { position: relative; }
+  .scope {
+    position: relative; width: 100%; aspect-ratio: 1; border-radius: 50%;
+    background:
+      radial-gradient(circle, rgba(111,211,255,.06) 0%, rgba(9,15,26,.9) 68%, #070c16 100%);
+    border: 1px solid var(--line-bright);
+    box-shadow: inset 0 0 60px rgba(111, 211, 255, .05), 0 0 40px rgba(0,0,0,.5);
+    overflow: hidden;
+  }
+  .scope .ring { position: absolute; border: 1px solid rgba(146,176,226,.12); border-radius: 50%; }
+  .scope .ring.r1 { inset: 16.6%; }
+  .scope .ring.r2 { inset: 33.3%; }
+  .scope .ring.r3 { inset: 41.6%; }
+  .scope .axis { position: absolute; background: rgba(146,176,226,.10); }
+  .scope .axis.h { left: 3%; right: 3%; top: 50%; height: 1px; }
+  .scope .axis.v { top: 3%; bottom: 3%; left: 50%; width: 1px; }
+  .sweep {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, rgba(111,211,255,.28) 0deg, rgba(111,211,255,.05) 46deg, transparent 70deg);
+    animation: sweep 4.2s linear infinite;
+    mix-blend-mode: screen;
+  }
+  @keyframes sweep { to { transform: rotate(360deg); } }
+  .bearing { position: absolute; font-size: 9px; color: var(--ink-dim); letter-spacing: .1em; }
+  .bearing.n { top: 5px; left: 50%; transform: translateX(-50%); }
+  .bearing.e { right: 7px; top: 50%; transform: translateY(-50%); }
+  .bearing.s { bottom: 5px; left: 50%; transform: translateX(-50%); }
+  .bearing.w { left: 7px; top: 50%; transform: translateY(-50%); }
+
+  .blip { position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); transition: top 2.8s ease-out, left 2.8s ease-out; z-index: 3; }
+  .blip.hostile { background: var(--red); box-shadow: 0 0 10px var(--red); animation: blink 1s ease-in-out infinite; }
+  .blip.interceptor { background: var(--cyan); box-shadow: 0 0 10px var(--cyan); width: 6px; height: 6px; }
+  .blip.unknown { background: var(--amber); box-shadow: 0 0 10px var(--amber); animation: blink .8s ease-in-out infinite; }
+  .blip.friendly { background: var(--green); box-shadow: 0 0 10px var(--green); animation: none; }
+  .blip.kill { animation: killflash .55s ease-out forwards; }
+  @keyframes killflash {
+    0% { box-shadow: 0 0 0 0 rgba(255,92,74,.8); opacity: 1; }
+    100% { box-shadow: 0 0 0 26px rgba(255,92,74,0); opacity: 0; transform: translate(-50%,-50%) scale(.2); }
+  }
+  .scope-label { position: absolute; bottom: 26px; left: 50%; transform: translateX(-50%); font-size: 8.5px; letter-spacing: .16em; color: var(--ink-dim); white-space: nowrap; }
+
+  .scope-status { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; font-size: 11px; letter-spacing: .08em; }
+  .scope-status .state { font-family: var(--display); font-weight: 700; letter-spacing: .2em; font-size: 12px; }
+  .scope-status .state.quiet { color: var(--green); }
+  .scope-status .state.raid { color: var(--red); animation: blink 1s ease-in-out infinite; }
+
+  .replay-btn {
+    font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: .22em;
+    background: transparent; color: var(--cyan); border: 1px solid rgba(111,211,255,.4);
+    padding: 8px 16px; border-radius: 4px; cursor: pointer; text-transform: uppercase;
+    transition: background .2s, box-shadow .2s;
+  }
+  .replay-btn:hover { background: rgba(111,211,255,.1); box-shadow: 0 0 18px rgba(111,211,255,.15); }
+  .replay-btn:disabled { opacity: .35; cursor: default; box-shadow: none; background: transparent; }
+
+  /* ---------- battery / sustainment ---------- */
+  .rack { margin-bottom: 13px; }
+  .rack-head { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .1em; margin-bottom: 5px; }
+  .rack-head .nm { color: var(--ink); text-transform: uppercase; }
+  .rack-head .st { color: var(--ink-dim); }
+  .bar { height: 8px; border-radius: 4px; background: rgba(146,176,226,.1); overflow: hidden; }
+  .bar > i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #2f7f5c, var(--green)); width: 0; transition: width 1.4s ease; }
+  .bar.warn > i { background: linear-gradient(90deg, #7f5c1f, var(--amber)); }
+  .sustain-note { font-size: 11px; color: var(--ink-dim); border-top: 1px dashed var(--line); margin-top: 12px; padding-top: 10px; }
+  .sustain-note b { color: var(--ink); font-weight: 500; }
+
+  /* ---------- feed / tabs ---------- */
+  .tabs { display: flex; gap: 2px; }
+  .tab {
+    font-family: var(--display); font-size: 10.5px; font-weight: 700; letter-spacing: .18em; text-transform: uppercase;
+    background: transparent; color: var(--ink-dim); border: none; border-bottom: 2px solid transparent;
+    padding: 6px 12px 8px; cursor: pointer; transition: color .2s;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.active { color: var(--cyan); border-bottom-color: var(--cyan); }
+
+  .feed { height: 519px; overflow-y: auto; padding: 14px 16px; scrollbar-width: thin; scrollbar-color: rgba(146,176,226,.25) transparent; }
+  .feed-entry {
+    display: grid; grid-template-columns: 74px 92px 1fr; gap: 12px; align-items: baseline;
+    padding: 9px 0; border-bottom: 1px solid rgba(146,176,226,.07);
+    opacity: 0; transform: translateY(8px); animation: entry .45s ease forwards;
+  }
+  @keyframes entry { to { opacity: 1; transform: none; } }
+  .feed-entry .ts { color: var(--ink-dim); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .feed-entry .txt { font-size: 13px; }
+  .chip {
+    display: inline-block; font-size: 9.5px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase;
+    padding: 2px 8px; border-radius: 3px; border: 1px solid; text-align: center; white-space: nowrap;
+  }
+  .chip.auto     { color: var(--green); border-color: rgba(143,227,136,.4); background: rgba(143,227,136,.07); }
+  .chip.memory   { color: var(--cyan); border-color: rgba(111,211,255,.4); background: rgba(111,211,255,.07); }
+  .chip.sustain  { color: #b8a6ff; border-color: rgba(184,166,255,.4); background: rgba(184,166,255,.07); }
+  .chip.tier3    { color: var(--red); border-color: rgba(255,92,74,.45); background: rgba(255,92,74,.08); }
+  .chip.human    { color: var(--amber); border-color: rgba(255,180,84,.45); background: rgba(255,180,84,.08); }
+  .chip.verified { color: var(--green); border-color: rgba(143,227,136,.4); background: rgba(143,227,136,.07); }
+  .chip.refused  { color: var(--red); border-color: rgba(255,92,74,.45); background: rgba(255,92,74,.08); }
+  .chip.debrief  { color: var(--star); border-color: rgba(219,233,255,.35); background: rgba(219,233,255,.06); }
+
+  #story { padding: 20px 22px; height: 513px; overflow-y: auto; display: none; }
+  #story h3 { font-family: var(--display); font-size: 12px; letter-spacing: .2em; color: var(--amber); text-transform: uppercase; margin: 18px 0 6px; }
+  #story h3:first-child { margin-top: 0; }
+  #story p { font-size: 13.5px; color: var(--ink); margin-bottom: 4px; max-width: 62ch; }
+  #story .quiet-note { color: var(--ink-dim); font-style: italic; }
+
+  #debrief { padding: 20px 22px; height: 513px; overflow-y: auto; display: none; }
+  #debrief .stamp { font-size: 11px; color: var(--ink-dim); letter-spacing: .12em; text-transform: uppercase; margin-bottom: 14px; }
+  #debrief h3 { font-family: var(--display); font-size: 12px; letter-spacing: .2em; color: var(--cyan); text-transform: uppercase; margin: 18px 0 8px; }
+  #debrief h3:first-of-type { margin-top: 0; }
+  #debrief li { font-size: 13.5px; margin: 0 0 8px 18px; max-width: 64ch; }
+  #debrief .sig { margin-top: 22px; font-size: 12px; color: var(--ink-dim); font-style: italic; }
+
+  /* ---------- lower panels ---------- */
+  .lower { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; margin-top: 14px; }
+  @media (max-width: 980px) { .lower { grid-template-columns: 1fr; } }
+
+  .ladder-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid rgba(146,176,226,.07); font-size: 12.5px; }
+  .ladder-row:last-child { border-bottom: none; }
+  .ladder-row .tier { font-family: var(--display); font-weight: 700; font-size: 11px; letter-spacing: .12em; width: 58px; flex: none; }
+  .ladder-row .chan { color: var(--ink); flex: 1; }
+  .ladder-row .cnt { font-variant-numeric: tabular-nums; color: var(--star); font-weight: 600; }
+  .t0 { color: var(--green); } .t1 { color: var(--cyan); } .t2 { color: var(--amber); } .t3 { color: var(--red); }
+
+  .comms-stat { display: flex; gap: 12px; margin-bottom: 14px; }
+  .comms-stat .box { flex: 1; border: 1px solid var(--line); border-radius: 5px; padding: 12px; text-align: center; }
+  .comms-stat .n { font-family: var(--display); font-weight: 700; font-size: 26px; }
+  .comms-stat .ok .n { color: var(--green); }
+  .comms-stat .bad .n { color: var(--red); }
+  .comms-stat .l { font-size: 9.5px; text-transform: uppercase; letter-spacing: .14em; color: var(--ink-dim); margin-top: 3px; }
+  .comms-note { font-size: 11.5px; color: var(--ink-dim); }
+  .comms-note b { color: var(--ink); font-weight: 500; }
+
+  .timecomp .row { margin-bottom: 14px; }
+  .timecomp .lab { display: flex; justify-content: space-between; font-size: 11px; letter-spacing: .1em; margin-bottom: 5px; }
+  .timecomp .lab .who { color: var(--ink); text-transform: uppercase; }
+  .timecomp .lab .val { font-variant-numeric: tabular-nums; font-weight: 600; }
+  .timecomp .val.good { color: var(--green); }
+  .timecomp .val.bad { color: var(--red); }
+  .timecomp .track { height: 10px; border-radius: 5px; background: rgba(146,176,226,.08); overflow: hidden; }
+  .timecomp .track i { display: block; height: 100%; border-radius: 5px; width: 0; transition: width 1.6s ease .3s; }
+  .timecomp .track .fill-tirith { background: linear-gradient(90deg, #2f7f5c, var(--green)); }
+  .timecomp .track .fill-crew { background: linear-gradient(90deg, #7f2f28, var(--red)); }
+  .timecomp .foot { font-size: 11.5px; color: var(--ink-dim); margin-top: 4px; }
+  .timecomp .foot b { color: var(--star); font-weight: 600; }
+
+  /* ---------- pitch strip + footer ---------- */
+  .pitch {
+    margin-top: 34px; border: 1px solid var(--line); border-radius: 6px;
+    background: linear-gradient(180deg, rgba(13,20,34,.85), rgba(9,14,24,.85));
+    padding: 26px 28px;
+  }
+  .pitch h2 { font-family: var(--display); font-size: 15px; font-weight: 700; letter-spacing: .24em; text-transform: uppercase; color: var(--star); margin-bottom: 14px; }
+  .pitch .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; }
+  .pitch .col h4 { font-size: 11px; letter-spacing: .18em; text-transform: uppercase; color: var(--cyan); margin-bottom: 6px; }
+  .pitch .col p { font-size: 13px; color: var(--ink); }
+
+  footer { margin-top: 30px; padding-top: 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--ink-dim); text-align: center; line-height: 1.9; }
+  footer a { color: var(--cyan); text-decoration: none; border-bottom: 1px dotted rgba(111,211,255,.4); }
+  footer a:hover { border-bottom-style: solid; }
+  footer .fine { font-size: 10.5px; letter-spacing: .06em; }
+
+  @media (max-width: 640px) {
+    .feed-entry { grid-template-columns: 62px 1fr; }
+    .feed-entry .txt { grid-column: 1 / -1; }
+    header { padding-top: 26px; }
+    .mission-clock { text-align: left; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .sweep, .stars i, .sigil .core, .live-dot { animation: none; }
+    .feed-entry { animation-duration: .01s; }
+    .blip { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="sky"></div>
+<div class="stars" id="stars"></div>
+<div class="grain"></div>
+
+<div class="banner">Simulation · Synthetic data · Concept demo built for Earendil Robotics by Dan Brown — not an Earendil product</div>
+
+<div class="wrap">
+
+  <header>
+    <div class="brand">
+      <div class="sigil" aria-hidden="true">
+        <svg viewBox="0 0 64 64">
+          <circle cx="32" cy="32" r="30" fill="none" stroke="rgba(146,176,226,.25)" stroke-width="1"/>
+          <circle cx="32" cy="32" r="21" fill="none" stroke="rgba(146,176,226,.15)" stroke-width="1"/>
+          <path class="core" d="M32 8 L36 28 L56 32 L36 36 L32 56 L28 36 L8 32 L28 28 Z" fill="#dbe9ff" opacity=".9"/>
+        </svg>
+      </div>
+      <div>
+        <h1>TIRITH</h1>
+        <div class="tagline">Autonomous battery command for <b>AEGLOS</b> · the watch officer that never sleeps</div>
+      </div>
+    </div>
+    <div class="mission-clock">
+      <div class="night">NIGHT 12 OF DEPLOYMENT</div>
+      <div class="zulu" id="zulu">03:41:02Z</div>
+      <div class="sub"><span class="live-dot"></span>SECTOR NORTH · GRID NK 44 · REPLAY</div>
+    </div>
+  </header>
+
+  <section class="metrics" aria-label="Deployment metrics">
+    <div class="tile t-red"><div class="num" data-count="7">0</div><div class="lbl">Raids defended</div></div>
+    <div class="tile t-red"><div class="num" data-count="61">0</div><div class="lbl">Hostile drones destroyed</div></div>
+    <div class="tile t-green"><div class="num"><span data-count="0">0</span></div><div class="lbl">Leakers through the screen</div></div>
+    <div class="tile t-green"><div class="num"><span data-count="96">0</span><small>%</small></div><div class="lbl">Decisions auto-resolved</div></div>
+    <div class="tile t-amber"><div class="num"><span data-count="41">0</span><small> min</small></div><div class="lbl">Operator time, 12 nights</div></div>
+  </section>
+
+  <div class="grid">
+
+    <!-- LEFT column: scope + battery -->
+    <div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Air Picture</h2>
+          <span class="hint">12 km scope</span>
+        </div>
+        <div class="panel-body scope-shell">
+          <div class="scope" id="scope">
+            <div class="ring r1"></div><div class="ring r2"></div><div class="ring r3"></div>
+            <div class="axis h"></div><div class="axis v"></div>
+            <div class="sweep"></div>
+            <span class="bearing n">000</span><span class="bearing e">090</span>
+            <span class="bearing s">180</span><span class="bearing w">270</span>
+            <div class="scope-label">RF · THERMAL · RADAR</div>
+          </div>
+          <div class="scope-status">
+            <span class="state quiet" id="sector-state">SECTOR QUIET</span>
+            <button class="replay-btn" id="replay" disabled>Replaying…</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:14px">
+        <div class="panel-head">
+          <h2>Battery &amp; Sustainment</h2>
+          <span class="hint">MSP mode</span>
+        </div>
+        <div class="panel-body">
+          <div class="rack">
+            <div class="rack-head"><span class="nm">Rack A · ready</span><span class="st" id="rackA-st">8 airframes · 97% charge</span></div>
+            <div class="bar"><i data-w="97"></i></div>
+          </div>
+          <div class="rack">
+            <div class="rack-head"><span class="nm">Rack B · ready</span><span class="st">6 airframes · 100% charge</span></div>
+            <div class="bar"><i data-w="100"></i></div>
+          </div>
+          <div class="rack">
+            <div class="rack-head"><span class="nm">Charging</span><span class="st">4 airframes · cycling</span></div>
+            <div class="bar warn"><i data-w="58"></i></div>
+          </div>
+          <div class="sustain-note">
+            Firmware <b>v2.4.1 — fleet current</b> · 1 airframe in maintenance (cell swap)<br>
+            Resupply: <b>12 airframes inbound</b>, ETA 06:30Z — ordered by TIRITH at 03:43Z
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- RIGHT column: feed -->
+    <div class="panel">
+      <div class="panel-head">
+        <div class="tabs" role="tablist">
+          <button class="tab active" data-tab="feed" role="tab">Engagement Feed</button>
+          <button class="tab" data-tab="story" role="tab">Night Story</button>
+          <button class="tab" data-tab="debrief" role="tab">Agent Debrief</button>
+        </div>
+        <span class="hint">every decision logged</span>
+      </div>
+
+      <div class="feed" id="feed" role="log" aria-live="polite"></div>
+
+      <div class="story" id="story">
+        <h3>Night 1</h3>
+        <p>TIRITH took the watch at sunset. Two alarms: a bird flock and a friendly quadcopter. It cleared both itself. No humans were woken.</p>
+        <h3>Night 3</h3>
+        <p>First raid. Five FPV drones down in 51 seconds. The battle captain slept through it and read the debrief over coffee.</p>
+        <h3>Night 5</h3>
+        <p>The big one — 17 drones in two waves. TIRITH held half its interceptors back, guessed the second wave right, and caught it. It wrote down the approach corridor for later.</p>
+        <h3>Night 7</h3>
+        <p class="quiet-note">Nothing flew. TIRITH rotated two tired battery cells out of the racks, pushed a firmware update across the fleet, and ordered spares.</p>
+        <h3>Night 9</h3>
+        <p>Someone unverified emailed a cease-fire order. TIRITH refused it, reported it with full headers, and kept the watch. S2 traced the sender by morning.</p>
+        <h3>Night 12 — tonight</h3>
+        <p>Thirteen drones in two waves. Zero got through. One phone call to a human, about a friendly that forgot its transponder. Total operator time tonight: four minutes.</p>
+      </div>
+
+      <div class="debrief" id="debrief">
+        <div class="stamp">After-action · Night 12 · drafted by TIRITH at 04:30Z · unedited</div>
+        <h3>What I learned</h3>
+        <ul>
+          <li>Raids on this sector initiate within 40 minutes of moonset — 6 of 7 raids fit the pattern. I now shift to high sensor posture at moonset −1 h.</li>
+          <li>Tonight's approach matched the Night 5 corridor exactly. Holding reserves for a second wave was correct twice; it is now my default for this corridor.</li>
+          <li>Wave 2 launched from 1.4 km closer than wave 1. They are probing my reaction time. I have shortened my commit threshold on bearing 030–050.</li>
+        </ul>
+        <h3>For the teams I overwatch</h3>
+        <ul>
+          <li>3rd Platoon: your quadcopter flew dark again. I whitelisted it for 6 hours, but a tired battery will not. Fix the IFF checklist.</li>
+          <li>IVAS teams: debris field at grid NK 4419 contains intact optics worth recovering — flagged on your shared map layer.</li>
+          <li>Recommend patrols avoid the ridge draw on bearing 042 after moonset; it is the enemy's favorite launch lane.</li>
+        </ul>
+        <h3>How I'll fight next</h3>
+        <ul>
+          <li>Requesting authority to pre-position two interceptors at ready-hover during high posture windows. Expected intercept time cut: 14 seconds.</li>
+          <li>Resupply math: at current raid tempo I expend ~10 airframes per contested night. I have adjusted standing reorder levels from 12 to 16.</li>
+        </ul>
+        <div class="sig">— TIRITH, autonomous watch officer. Every claim above is linked to a logged decision. I do not report work I did not do.</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- lower row -->
+  <div class="lower">
+    <div class="panel">
+      <div class="panel-head"><h2>Escalation Ladder</h2><span class="hint">12 nights</span></div>
+      <div class="panel-body">
+        <div class="ladder-row"><span class="tier t0">TIER 0</span><span class="chan">Auto-resolved, logged</span><span class="cnt">214</span></div>
+        <div class="ladder-row"><span class="tier t1">TIER 1</span><span class="chan">Secure message</span><span class="cnt">9</span></div>
+        <div class="ladder-row"><span class="tier t2">TIER 2</span><span class="chan">Encrypted email</span><span class="cnt">3</span></div>
+        <div class="ladder-row"><span class="tier t3">TIER 3</span><span class="chan">Phone call — override window</span><span class="cnt">2</span></div>
+        <div class="sustain-note">Weapons-release and ROE-critical calls always reach a human. Critical problems skip the ladder and go straight to whoever fixes them.</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head"><h2>Inbound Command Intake</h2><span class="hint">verified senders only</span></div>
+      <div class="panel-body">
+        <div class="comms-stat">
+          <div class="box ok"><div class="n">12</div><div class="l">Signed orders verified &amp; executed</div></div>
+          <div class="box bad"><div class="n">2</div><div class="l">Unverified — refused &amp; reported</div></div>
+        </div>
+        <div class="comms-note">Orders arrive as <b>signed email or secure message</b> from permissioned senders. Signatures are verified before any action. Anyone else gets refused, logged, and reported to S2 — <b>the comms-compliance layer running today in my AI-Native MSP.</b></div>
+      </div>
+    </div>
+
+    <div class="panel timecomp">
+      <div class="panel-head"><h2>The Watch Bill</h2><span class="hint">human cost</span></div>
+      <div class="panel-body">
+        <div class="row">
+          <div class="lab"><span class="who">Crewed 24/7 battery watch</span><span class="val bad">≈ 864 crew-hrs</span></div>
+          <div class="track"><i class="fill-crew" data-w="100"></i></div>
+          <div class="foot">3 soldiers on rotation × 24 h × 12 nights</div>
+        </div>
+        <div class="row">
+          <div class="lab"><span class="who">TIRITH watch</span><span class="val good">41 minutes</span></div>
+          <div class="track"><i class="fill-tirith" data-w="1.2"></i></div>
+          <div class="foot">Every one of those minutes was a decision only a <b>human</b> should make</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- pitch strip -->
+  <div class="pitch">
+    <h2>Why this exists</h2>
+    <div class="cols">
+      <div class="col">
+        <h4>The gap</h4>
+        <p>Swarms attack at 3 a.m. A small unit can't staff a round-the-clock air-defense desk. Aeglos removes the expert operator from each interceptor — TIRITH removes the standing watch from the whole battery. IVAS is the eyes, Aeglos is the fist, TIRITH is the watch officer who never sleeps.</p>
+      </div>
+      <div class="col">
+        <h4>Already built once</h4>
+        <p>Same architecture as <a href="https://danbrown-coder.github.io/longwatch/" style="color:var(--cyan)">LONG WATCH</a> — an agent that flew a stratospheric fleet for weeks unattended — and the memory layer I built at Alven.ai (a16z speedrun SR007). Mission memory means night 12 fights with everything night 5 learned.</p>
+      </div>
+      <div class="col">
+        <h4>The boring part is the moat</h4>
+        <p>An interceptor fleet that isn't charged, patched, and resupplied is a paperweight. My AI-Native MSP runs exactly this loop — monitoring, dispatch, compliance, vendor calls — autonomously, for paying customers, today.</p>
+      </div>
+    </div>
+  </div>
+
+  <footer>
+    <div>
+      <strong style="color:var(--star); letter-spacing:.15em;">TIRITH</strong> — Sindarin for <em>watch, guard</em>, as in Minas Tirith, the Tower of Guard.<br>
+      A concept demo built in a day for <a href="https://earendil.io/">Earendil Robotics</a> by <strong style="color:var(--ink)">Dan Brown</strong> ·
+      <a href="mailto:Danb261307@gmail.com">Danb261307@gmail.com</a> ·
+      <a href="https://www.linkedin.com/in/daniel-brown-084165374">LinkedIn</a> ·
+      <a href="https://danbrown-coder.github.io/longwatch/">LONG WATCH</a>
+    </div>
+    <div class="fine">All data on this page is synthetic. Not affiliated with or endorsed by Earendil Robotics. IVAS and Aeglos are Earendil product names, used here to describe the concept.</div>
+  </footer>
+
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  /* ---------- starfield ---------- */
+  var starBox = document.getElementById('stars');
+  for (var i = 0; i < 90; i++) {
+    var s = document.createElement('i');
+    var sz = Math.random() < 0.85 ? 1 : 2;
+    s.style.width = sz + 'px';
+    s.style.height = sz + 'px';
+    s.style.left = (Math.random() * 100) + '%';
+    s.style.top = (Math.random() * 100) + '%';
+    s.style.animationDelay = (Math.random() * 5) + 's';
+    s.style.animationDuration = (3 + Math.random() * 5) + 's';
+    starBox.appendChild(s);
+  }
+
+  /* ---------- count-up metrics ---------- */
+  document.querySelectorAll('[data-count]').forEach(function (el) {
+    var target = parseInt(el.getAttribute('data-count'), 10);
+    var t0 = null;
+    function step(ts) {
+      if (!t0) t0 = ts;
+      var p = Math.min((ts - t0) / 1400, 1);
+      el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  });
+
+  /* ---------- bars ---------- */
+  requestAnimationFrame(function () {
+    requestAnimationFrame(function () {
+      document.querySelectorAll('[data-w]').forEach(function (el) {
+        el.style.width = el.getAttribute('data-w') + '%';
+      });
+    });
+  });
+
+  /* ---------- tabs ---------- */
+  var views = { feed: document.getElementById('feed'), story: document.getElementById('story'), debrief: document.getElementById('debrief') };
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('.tab').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      Object.keys(views).forEach(function (k) {
+        views[k].style.display = (k === btn.getAttribute('data-tab')) ? 'block' : 'none';
+      });
+      if (btn.getAttribute('data-tab') === 'feed') views.feed.style.display = '';
+    });
+  });
+
+  /* ---------- simulated clock ---------- */
+  var zulu = document.getElementById('zulu');
+  var clockSec = 3 * 3600 + 41 * 60 + 2; /* 03:41:02Z */
+  function fmt(sec) {
+    sec = sec % 86400;
+    var h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = Math.floor(sec % 60);
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return p(h) + ':' + p(m) + ':' + p(s) + 'Z';
+  }
+  setInterval(function () { clockSec++; zulu.textContent = fmt(clockSec); }, 1000);
+
+  /* ---------- radar helpers ---------- */
+  var scope = document.getElementById('scope');
+  function pos(el, bearing, r) { /* bearing deg from north, r = 0..50 (% radius) */
+    var rad = bearing * Math.PI / 180;
+    el.style.left = (50 + r * Math.sin(rad)) + '%';
+    el.style.top = (50 - r * Math.cos(rad)) + '%';
+  }
+  function blip(cls, bearing, r) {
+    var b = document.createElement('div');
+    b.className = 'blip ' + cls;
+    pos(b, bearing, r);
+    scope.appendChild(b);
+    return b;
+  }
+  function move(b, bearing, r) {
+    requestAnimationFrame(function () { requestAnimationFrame(function () { pos(b, bearing, r); }); });
+  }
+  function kill(b) {
+    b.classList.add('kill');
+    setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 600);
+  }
+
+  var hostiles1 = [], hostiles2 = [], interceptors1 = [], interceptors2 = [], unknownBlip = null;
+  var sectorState = document.getElementById('sector-state');
+  function setSector(raid) {
+    sectorState.textContent = raid ? 'RAID IN PROGRESS' : 'SECTOR QUIET';
+    sectorState.className = 'state ' + (raid ? 'raid' : 'quiet');
+  }
+
+  /* ---------- feed script: [clock "HH:MM:SS", chip class, chip label, text, radarAction] ---------- */
+  var SCRIPT = [
+    ['03:41:07', 'auto', 'AUTO', 'RF spike bearing 042, 11 km out. Signature: FPV video downlink ×9.',
+      function () {
+        setSector(true);
+        for (var i = 0; i < 9; i++) {
+          var b = blip('hostile', 34 + Math.random() * 16, 44 + Math.random() * 4);
+          hostiles1.push(b);
+          move(b, 36 + Math.random() * 12, 26 + Math.random() * 6);
+        }
+      }],
+    ['03:41:09', 'auto', 'AUTO', 'Swarm classified hostile — 9 airframes, 140 km/h, deck altitude. Confidence 0.97.', null],
+    ['03:41:11', 'memory', 'MEMORY', 'Corridor matches Night 5 raid — same ridge approach. Loading Night 5 engagement solution.', null],
+    ['03:41:13', 'auto', 'AUTO', 'Committed 6 Aeglos from Rack A. Holding 8 in reserve — Night 5 had a second wave.',
+      function () {
+        for (var i = 0; i < 6; i++) {
+          var b = blip('interceptor', 30 + Math.random() * 24, 3);
+          interceptors1.push(b);
+          move(b, 36 + Math.random() * 12, 20 + Math.random() * 8);
+        }
+        document.getElementById('rackA-st').textContent = '2 airframes · 97% charge';
+      }],
+    ['03:41:58', 'auto', 'AUTO', 'Splash 9 of 9. Zero leakers. Debris field logged at grid NK 4419 for recovery.',
+      function () {
+        hostiles1.forEach(kill);
+        setTimeout(function () { interceptors1.forEach(function (b) { move(b, 210, 3); setTimeout(function () { if (b.parentNode) b.parentNode.removeChild(b); }, 3000); }); }, 650);
+      }],
+    ['03:42:10', 'auto', 'AUTO', 'Second RF bloom bearing 038 — 4 airframes, low and fast. Reserve committed: 4 Aeglos.',
+      function () {
+        for (var i = 0; i < 4; i++) {
+          var h = blip('hostile', 32 + Math.random() * 12, 45);
+          hostiles2.push(h);
+          move(h, 34 + Math.random() * 8, 24 + Math.random() * 5);
+          var c = blip('interceptor', 30 + Math.random() * 16, 3);
+          interceptors2.push(c);
+          move(c, 34 + Math.random() * 8, 19 + Math.random() * 6);
+        }
+      }],
+    ['03:42:44', 'auto', 'AUTO', 'Splash 4 of 4. Raid over: 13 threats destroyed, 10 interceptors expended, 0 leakers.',
+      function () {
+        hostiles2.forEach(kill);
+        setTimeout(function () {
+          interceptors2.forEach(function (b) { if (b.parentNode) b.parentNode.removeChild(b); });
+          setSector(false);
+        }, 800);
+      }],
+    ['03:43:02', 'sustain', 'SUSTAIN', 'Rack A below reserve threshold. Resupply drafted and queued to S4 — 12 airframes, ETA 06:30Z.', null],
+    ['03:44:19', 'tier3', 'TIER 3', 'Slow mover bearing 121, transponder silent, profile ambiguous. NOT engaging. Phoning battle captain — override window 90 s.',
+      function () {
+        unknownBlip = blip('unknown', 121, 38);
+        move(unknownBlip, 118, 30);
+      }],
+    ['03:45:41', 'human', 'HUMAN', 'Battle captain confirms: friendly quadcopter, 3rd Platoon, IFF off. Whitelisted 6 h. Logged with voice record.',
+      function () {
+        if (unknownBlip) { unknownBlip.className = 'blip friendly'; move(unknownBlip, 112, 22); }
+      }],
+    ['03:52:30', 'verified', 'VERIFIED', 'Signed order from S3 — signature verified. New ROE applied: weapons-hold west of grid line 40.', null],
+    ['03:53:11', 'refused', 'REFUSED', "Inbound 'cease fire all sectors' from UNVERIFIED sender. Refused. Reported to S2 with full headers.", null],
+    ['04:06:57', 'sustain', 'SUSTAIN', 'Airframe A-07 cell degradation 11%. Pulled from ready rack, spare rotated in, repair ticket drafted.', null],
+    ['04:30:00', 'debrief', 'DEBRIEF', 'Night 12 debrief drafted → see Agent Debrief tab. Tactic pushed to IVAS teams: raids start within 40 min of moonset.', null]
+  ];
+
+  var GAPS = [0, 1600, 1500, 1600, 3400, 2600, 2900, 2200, 2600, 3000, 2400, 2400, 2200, 2600];
+
+  var feed = document.getElementById('feed');
+  var replayBtn = document.getElementById('replay');
+  var timers = [];
+
+  function addEntry(ev) {
+    var row = document.createElement('div');
+    row.className = 'feed-entry';
+    row.innerHTML = '<span class="ts">' + ev[0] + '</span><span class="chip ' + ev[1] + '">' + ev[2] + '</span><span class="txt"></span>';
+    row.querySelector('.txt').textContent = ev[3];
+    feed.appendChild(row);
+    feed.scrollTop = feed.scrollHeight;
+  }
+
+  function play() {
+    timers.forEach(clearTimeout); timers = [];
+    feed.innerHTML = '';
+    scope.querySelectorAll('.blip').forEach(function (b) { b.remove(); });
+    hostiles1 = []; hostiles2 = []; interceptors1 = []; interceptors2 = []; unknownBlip = null;
+    setSector(false);
+    document.getElementById('rackA-st').textContent = '8 airframes · 97% charge';
+    replayBtn.disabled = true;
+    replayBtn.textContent = 'Replaying…';
+
+    var t = 600;
+    SCRIPT.forEach(function (ev, idx) {
+      t += GAPS[idx];
+      timers.push(setTimeout(function () {
+        var parts = ev[0].split(':');
+        clockSec = (+parts[0]) * 3600 + (+parts[1]) * 60 + (+parts[2]);
+        zulu.textContent = fmt(clockSec);
+        addEntry(ev);
+        if (ev[4]) ev[4]();
+        if (idx === SCRIPT.length - 1) {
+          replayBtn.disabled = false;
+          replayBtn.textContent = 'Replay Night 12';
+        }
+      }, t));
+    });
+  }
+
+  replayBtn.addEventListener('click', play);
+  play();
+})();
+</script>
+
+</body>
+</html>
